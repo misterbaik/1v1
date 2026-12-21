@@ -27,7 +27,8 @@ export default function App() {
   const [services, setServices] = useState(FALLBACK_SERVICES);
   const [notices, setNotices] = useState([]);
   const [toast, setToast] = useState('');
-  const [authMode, setAuthMode] = useState(null); // 'login' | 'signup'
+  const [authMode, setAuthMode] = useState(null); // 'login' | 'signup' | 'reset'
+  const [recovery, setRecovery] = useState(false);
 
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 3500); };
 
@@ -60,7 +61,8 @@ export default function App() {
       setUser(u);
       refreshMe(u);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovery(true);
       const u = session?.user || null;
       setUser(u);
       refreshMe(u);
@@ -159,6 +161,9 @@ export default function App() {
       {authMode && (
         <AuthModal mode={authMode} setMode={setAuthMode} close={() => setAuthMode(null)} showToast={showToast} />
       )}
+      {recovery && (
+        <NewPasswordModal close={() => setRecovery(false)} showToast={showToast} />
+      )}
       {toast && (
         <div className="fixed bottom-20 md:bottom-8 left-1/2 -translate-x-1/2 bg-gray-800 text-white px-5 py-3 rounded-full shadow-lg z-30 text-sm">
           {toast}
@@ -247,7 +252,14 @@ function AuthModal({ mode, setMode, close, showToast }) {
     e.preventDefault();
     setError(''); setErrorField(null); setBusy(true);
     try {
-      if (mode === 'signup') {
+      if (mode === 'reset') {
+        const { error: err } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin,
+        });
+        if (err) throw err;
+        showToast('비밀번호 재설정 메일을 보냈어요. 메일함(스팸함 포함)을 확인해 주세요.');
+        close();
+      } else if (mode === 'signup') {
         const { error: err } = await supabase.auth.signUp({
           email, password,
           options: { data: { nickname: nickname || email.split('@')[0] } },
@@ -293,10 +305,12 @@ function AuthModal({ mode, setMode, close, showToast }) {
       <div className="bg-white rounded-3xl w-full max-w-md p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <img src="/logo.png" alt="" className="h-12 mx-auto" />
         <h2 className="text-center text-xl font-extrabold mt-2">
-          {mode === 'login' ? '다시 만나서 반가워요' : '1v1 시작하기'}
+          {mode === 'login' ? '다시 만나서 반가워요' : mode === 'reset' ? '비밀번호 찾기' : '1v1 시작하기'}
         </h2>
         <p className="text-center text-sm text-gray-500 mt-1">
-          메일 인증 전에도 바로 이용할 수 있어요. 인증하면 축하 100코인을 받아요.
+          {mode === 'reset'
+            ? '가입한 이메일로 비밀번호 재설정 링크를 보내드려요.'
+            : '메일 인증 전에도 바로 이용할 수 있어요. 인증하면 축하 100코인을 받아요.'}
         </p>
         <div className="mt-5 bg-orange-50 rounded-full p-1 grid grid-cols-2 text-sm font-bold">
           <button onClick={() => setMode('login')} className={`py-2 rounded-full ${mode === 'login' ? 'bg-white shadow' : 'text-gray-500'}`}>로그인</button>
@@ -307,10 +321,59 @@ function AuthModal({ mode, setMode, close, showToast }) {
             <input className={inputCls('nickname')} placeholder="닉네임" value={nickname} onChange={(e) => setNickname(e.target.value)} />
           )}
           <input className={inputCls('email')} type="email" required placeholder="이메일" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <input className={inputCls('password')} type="password" required placeholder="비밀번호" value={password} onChange={(e) => setPassword(e.target.value)} />
+          {mode !== 'reset' && (
+            <input className={inputCls('password')} type="password" required placeholder="비밀번호" value={password} onChange={(e) => setPassword(e.target.value)} />
+          )}
           {error && <p className="bg-rose-50 text-rose-600 text-sm font-semibold rounded-2xl px-4 py-3">{error}</p>}
           <button disabled={busy} className="w-full bg-gradient-to-r from-violet-500 to-rose-500 text-white font-extrabold py-3.5 rounded-full disabled:opacity-50">
-            {busy ? '처리 중…' : mode === 'login' ? '로그인' : '회원가입'}
+            {busy ? '처리 중…' : mode === 'login' ? '로그인' : mode === 'reset' ? '재설정 메일 보내기' : '회원가입'}
+          </button>
+        </form>
+        {mode === 'login' && (
+          <button onClick={() => setMode('reset')} className="w-full text-center text-sm text-gray-500 mt-4 underline">
+            비밀번호를 잊으셨나요?
+          </button>
+        )}
+        {mode === 'reset' && (
+          <button onClick={() => setMode('login')} className="w-full text-center text-sm text-gray-500 mt-4 underline">
+            로그인으로 돌아가기
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function NewPasswordModal({ close, showToast }) {
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (password.length < 6) { setError('비밀번호는 6자 이상으로 해 주세요.'); return; }
+    if (password !== confirm) { setError('두 비밀번호가 서로 달라요. 다시 확인해 주세요.'); return; }
+    setBusy(true); setError('');
+    const { error: err } = await supabase.auth.updateUser({ password });
+    setBusy(false);
+    if (err) { setError('변경 실패: ' + err.message); return; }
+    showToast('비밀번호를 바꿨어요. 이제 새 비밀번호로 로그인하세요.');
+    close();
+  }
+
+  const cls = 'w-full border border-gray-200 rounded-2xl px-4 py-3 outline-none focus:ring-2 focus:ring-violet-300';
+  return (
+    <div className="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
+      <div className="bg-white rounded-3xl w-full max-w-md p-6 shadow-xl">
+        <h2 className="text-center text-xl font-extrabold">새 비밀번호 설정</h2>
+        <p className="text-center text-sm text-gray-500 mt-1">앞으로 로그인할 때 쓸 비밀번호를 정해 주세요.</p>
+        <form onSubmit={submit} className="mt-5 space-y-3">
+          <input className={cls} type="password" required placeholder="새 비밀번호 (6자 이상)" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input className={cls} type="password" required placeholder="새 비밀번호 다시 입력" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          {error && <p className="bg-rose-50 text-rose-600 text-sm font-semibold rounded-2xl px-4 py-3">{error}</p>}
+          <button disabled={busy} className="w-full bg-gradient-to-r from-violet-500 to-rose-500 text-white font-extrabold py-3.5 rounded-full disabled:opacity-50">
+            {busy ? '처리 중…' : '비밀번호 변경'}
           </button>
         </form>
       </div>
@@ -642,6 +705,8 @@ function MyPage({ user, profile, balance, refreshMe, showToast }) {
   const [txs, setTxs] = useState([]);
   const [attendance, setAttendance] = useState([]);
   const [nickname, setNickname] = useState(profile?.nickname || '');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   useEffect(() => {
     supabase.from('coin_transactions').select('*').eq('user_id', user.id)
@@ -656,6 +721,17 @@ function MyPage({ user, profile, balance, refreshMe, showToast }) {
     const { error } = await supabase.from('profiles').update({ nickname }).eq('id', user.id);
     if (error) showToast('저장 실패: ' + error.message);
     else { showToast('닉네임을 바꿨어요.'); refreshMe(); }
+  }
+
+  async function changePassword() {
+    if (newPassword.length < 6) { showToast('비밀번호는 6자 이상으로 해 주세요.'); return; }
+    if (newPassword !== confirmPassword) { showToast('두 비밀번호가 서로 달라요. 다시 확인해 주세요.'); return; }
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) showToast('변경 실패: ' + error.message);
+    else {
+      showToast('비밀번호를 바꿨어요.');
+      setNewPassword(''); setConfirmPassword('');
+    }
   }
 
   async function resendConfirm() {
@@ -693,6 +769,17 @@ function MyPage({ user, profile, balance, refreshMe, showToast }) {
           <p className="text-4xl font-extrabold mt-3">🪙 {(balance ?? 0).toLocaleString()}</p>
           <p className="text-sm text-gray-600 mt-2">출석·오락실 보상으로 모으고, 웹앱 다운로드에 사용해요.</p>
           <p className="text-sm text-gray-600 mt-1">최근 출석 {attendance.length}일 기록</p>
+        </div>
+      </section>
+
+      <section className="mt-6 bg-white rounded-3xl shadow-sm p-6">
+        <h3 className="font-extrabold">비밀번호 변경</h3>
+        <div className="mt-3 flex flex-col sm:flex-row gap-2">
+          <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="새 비밀번호 (6자 이상)"
+            className="border border-gray-200 rounded-2xl px-4 py-2.5 flex-1" />
+          <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="새 비밀번호 다시 입력"
+            className="border border-gray-200 rounded-2xl px-4 py-2.5 flex-1" />
+          <button onClick={changePassword} className="bg-violet-500 text-white font-bold px-5 py-2.5 rounded-2xl">변경</button>
         </div>
       </section>
 
