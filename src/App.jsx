@@ -11,13 +11,38 @@ const FALLBACK_SERVICES = [
 ];
 
 const GAMES = [
-  { id: 'reaction', name: '반응속도', desc: '초록불이 켜지면 최대한 빨리 눌러요.' },
-  { id: 'rps', name: '가위바위보 대결', desc: '컴퓨터와 5판 승부예요.' },
-  { id: 'number', name: '숫자 맞히기', desc: '1~50 사이 숫자를 맞혀요.' },
-  { id: 'mole', name: '두더지 잡기', desc: '20초 동안 두더지를 잡아요.' },
-  { id: 'memory', name: '순서 기억하기', desc: '빛나는 순서를 따라 눌러요.' },
-  { id: 'cards', name: '카드 짝 맞추기', desc: '같은 그림 카드 짝을 찾아요.' },
+  { id: 'reaction', name: '반응속도', desc: '초록불이 켜지면 최대한 빨리 눌러요.', emoji: '⚡' },
+  { id: 'rps', name: '가위바위보 대결', desc: '컴퓨터와 5판 승부예요.', emoji: '✊' },
+  { id: 'number', name: '숫자 맞히기', desc: '1~50 사이 숫자를 맞혀요.', emoji: '🔢' },
+  { id: 'mole', name: '두더지 잡기', desc: '20초 동안 두더지를 잡아요.', emoji: '🐹' },
+  { id: 'memory', name: '순서 기억하기', desc: '빛나는 순서를 따라 눌러요.', emoji: '🧠' },
+  { id: 'cards', name: '카드 짝 맞추기', desc: '같은 그림 카드 짝을 찾아요.', emoji: '🃏' },
 ];
+
+// 게임 효과음 (파일 없이 WebAudio로 생성)
+let audioCtx = null;
+function beep(freq, dur = 0.12, delay = 0, type = 'sine', vol = 0.15) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t = audioCtx.currentTime + delay;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + dur);
+  } catch { /* 소리 안 나도 게임은 계속 */ }
+}
+const sfx = {
+  tap: () => beep(660, 0.07, 0, 'triangle', 0.08),
+  start: () => { beep(523, 0.1); beep(784, 0.14, 0.09); },
+  win: () => { beep(523, 0.12); beep(659, 0.12, 0.11); beep(784, 0.12, 0.22); beep(1047, 0.22, 0.33); },
+  lose: () => { beep(330, 0.16, 0, 'triangle'); beep(247, 0.24, 0.15, 'triangle'); },
+};
 
 export default function App() {
   const [view, setView] = useState('home');
@@ -93,31 +118,47 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-20 bg-[#fffaf2]/90 backdrop-blur border-b border-orange-100">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center gap-4">
-          <button onClick={() => setView('home')} className="flex items-center gap-2">
+      <header className="sticky top-0 z-20 bg-[#fffaf2]/90 backdrop-blur border-b border-orange-100 shadow-[0_2px_12px_rgba(251,146,60,0.08)]">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center gap-3">
+          <button onClick={() => setView('home')} className="flex items-center gap-2 shrink-0">
             <img src="/logo.png" alt="1v1" className="h-9 w-auto" />
             <span className="font-extrabold text-lg text-rose-500">1v1.co.kr</span>
           </button>
-          <nav className="hidden md:flex gap-4 text-sm font-medium ml-4">
-            <button onClick={() => setView('home')}>홈</button>
-            <button onClick={() => setView('arcade')}>코인오락실</button>
-            <button onClick={checkAttendance}>출석·코인</button>
-            {isAdmin && <button onClick={() => setView('admin')} className="text-violet-600">관리자</button>}
+          <nav className="hidden md:flex items-center gap-1 text-sm font-semibold ml-3 bg-white/70 border border-orange-100 rounded-full p-1">
+            <button onClick={() => setView('home')}
+              className={`px-3.5 py-1.5 rounded-full transition ${view === 'home' ? 'bg-violet-500 text-white shadow' : 'text-gray-600 hover:bg-violet-50 hover:text-violet-600'}`}>
+              🏠 홈
+            </button>
+            <button onClick={() => setView('arcade')}
+              className={`px-3.5 py-1.5 rounded-full transition ${view === 'arcade' ? 'bg-violet-500 text-white shadow' : 'text-gray-600 hover:bg-violet-50 hover:text-violet-600'}`}>
+              🕹️ 코인오락실
+            </button>
+            {isAdmin && (
+              <button onClick={() => setView('admin')}
+                className={`px-3.5 py-1.5 rounded-full transition ${view === 'admin' ? 'bg-violet-500 text-white shadow' : 'text-violet-600 hover:bg-violet-50'}`}>
+                🛠️ 관리자
+              </button>
+            )}
           </nav>
           <div className="ml-auto flex items-center gap-2">
-            {user && balance !== null && (
-              <span className="bg-amber-100 text-amber-700 font-bold text-sm px-3 py-1 rounded-full">🪙 {balance.toLocaleString()}</span>
-            )}
             {user ? (
-              <>
-                <button onClick={() => setView('mypage')} className="text-sm font-semibold">마이페이지</button>
-                <button onClick={async () => { await supabase.auth.signOut(); setView('home'); }} className="text-sm text-gray-500">로그아웃</button>
-              </>
+              <div className="flex items-center gap-1 bg-white border border-orange-100 rounded-full p-1 shadow-sm">
+                {balance !== null && (
+                  <span className="bg-amber-100 text-amber-700 font-bold text-sm px-3 py-1.5 rounded-full">🪙 {balance.toLocaleString()}</span>
+                )}
+                <button onClick={() => setView('mypage')}
+                  className={`text-sm font-semibold px-3 py-1.5 rounded-full transition ${view === 'mypage' ? 'bg-rose-500 text-white' : 'hover:bg-rose-50 hover:text-rose-500'}`}>
+                  👤 마이페이지
+                </button>
+                <button onClick={async () => { await supabase.auth.signOut(); setView('home'); }}
+                  className="text-sm text-gray-400 hover:text-gray-600 px-2 py-1.5">
+                  로그아웃
+                </button>
+              </div>
             ) : (
               <>
-                <button onClick={() => setAuthMode('login')} className="text-sm font-semibold">로그인</button>
-                <button onClick={() => setAuthMode('signup')} className="bg-rose-500 text-white text-sm font-bold px-4 py-2 rounded-full">회원가입</button>
+                <button onClick={() => setAuthMode('login')} className="text-sm font-semibold px-3 py-2 rounded-full hover:bg-white transition">로그인</button>
+                <button onClick={() => setAuthMode('signup')} className="bg-gradient-to-r from-violet-500 to-rose-500 text-white text-sm font-bold px-4 py-2 rounded-full shadow">회원가입</button>
               </>
             )}
           </div>
@@ -141,7 +182,7 @@ export default function App() {
             onLogin={() => setAuthMode('login')} showToast={showToast} />
         )}
         {view === 'mypage' && user && (
-          <MyPage user={user} profile={profile} balance={balance} refreshMe={refreshMe} showToast={showToast} />
+          <MyPage user={user} profile={profile} balance={balance} refreshMe={refreshMe} showToast={showToast} onAttendance={checkAttendance} />
         )}
         {view === 'admin' && isAdmin && <Admin showToast={showToast} />}
       </main>
@@ -151,11 +192,16 @@ export default function App() {
         웹에서는 대부분 무료예요. 광고 없는 웹앱은 코인 결제 후 다운로드할 수 있어요. (1번 결제 = 1번 다운로드)
       </footer>
 
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white border-t flex justify-around py-2 text-xs font-semibold z-20">
-        <button onClick={() => setView('home')}>🏠 홈</button>
-        <button onClick={() => setView('arcade')}>🕹️ 오락실</button>
-        <button onClick={checkAttendance}>🪙 출석</button>
-        <button onClick={() => (user ? setView('mypage') : setAuthMode('login'))}>👤 마이</button>
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-orange-100 flex justify-around py-1.5 text-[11px] font-semibold z-20 shadow-[0_-2px_12px_rgba(0,0,0,0.05)]">
+        <button onClick={() => setView('home')} className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-2xl ${view === 'home' ? 'text-violet-600 bg-violet-50' : 'text-gray-500'}`}>
+          <span className="text-lg leading-none">🏠</span>홈
+        </button>
+        <button onClick={() => setView('arcade')} className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-2xl ${view === 'arcade' ? 'text-violet-600 bg-violet-50' : 'text-gray-500'}`}>
+          <span className="text-lg leading-none">🕹️</span>오락실
+        </button>
+        <button onClick={() => (user ? setView('mypage') : setAuthMode('login'))} className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-2xl ${view === 'mypage' ? 'text-violet-600 bg-violet-50' : 'text-gray-500'}`}>
+          <span className="text-lg leading-none">👤</span>마이
+        </button>
       </nav>
 
       {authMode && (
@@ -178,22 +224,24 @@ function Home({ services, notices, user, profile, balance, onOpen, onAttendance,
     <>
       <section className="mt-6 rounded-3xl bg-gradient-to-r from-violet-200 via-pink-100 to-amber-100 p-6 md:p-10 shadow-sm">
         <h1 className="text-2xl md:text-4xl font-extrabold">
-          {user ? `${profile?.nickname || '회원'}님, 다시 만나서 반가워요` : '나를 위한 서비스, 1v1'}
+          {user ? `${profile?.nickname || '회원'}님, 다시 만나서 반가워요 👋` : '나를 위한 서비스, 1v1'}
         </h1>
         <p className="mt-2 text-gray-600">웹에서는 대부분 무료예요. 매일 출석하면 코인이 쌓여요.</p>
         <div className="mt-5 flex flex-wrap gap-3 items-center">
-          <button onClick={onAttendance} className="bg-rose-500 text-white font-bold px-6 py-3 rounded-full shadow">
-            오늘 출석하고 10코인 받기
+          <button onClick={onAttendance} className="bg-rose-500 hover:bg-rose-600 text-white font-bold px-6 py-3 rounded-full shadow transition">
+            🎁 오늘 출석하고 10코인 받기
           </button>
-          {user && balance !== null && <span className="font-bold text-amber-700">보유 코인 {balance.toLocaleString()}개</span>}
+          {user && balance !== null && (
+            <span className="bg-white/75 text-amber-700 font-bold text-sm px-4 py-2 rounded-full">🪙 보유 코인 {balance.toLocaleString()}개</span>
+          )}
           {!user && <button onClick={onSignup} className="bg-white font-bold px-6 py-3 rounded-full shadow">무료로 시작하기</button>}
         </div>
       </section>
 
-      <h2 className="mt-10 text-xl font-extrabold">나의 서비스</h2>
+      <h2 className="mt-10 text-xl font-extrabold">✨ 나의 서비스</h2>
       <section className="mt-4 grid grid-cols-2 md:grid-cols-3 gap-4">
         {services.map((s) => (
-          <article key={s.slug} className="bg-white rounded-3xl shadow-sm overflow-hidden flex flex-col">
+          <article key={s.slug} className="bg-white rounded-3xl shadow-sm overflow-hidden flex flex-col transition duration-200 hover:-translate-y-1 hover:shadow-md">
             <div className={`bg-gradient-to-br ${s.color || 'from-pink-100 to-amber-100'} h-28 md:h-36 flex items-center justify-center`}>
               <span className="text-5xl md:text-6xl bg-white/70 w-20 h-20 md:w-24 md:h-24 rounded-full flex items-center justify-center">{s.emoji || '✨'}</span>
             </div>
@@ -203,7 +251,7 @@ function Home({ services, notices, user, profile, balance, onOpen, onAttendance,
                 <span className="text-[11px] bg-emerald-100 text-emerald-700 font-bold px-2 py-0.5 rounded-full">{s.badge}</span>
               </div>
               <p className="text-sm text-gray-500 mt-1 flex-1">{s.description}</p>
-              <button onClick={() => onOpen(s)} className="mt-3 bg-violet-500 text-white font-bold py-2.5 rounded-full">
+              <button onClick={() => onOpen(s)} className="mt-3 bg-violet-500 hover:bg-violet-600 text-white font-bold py-2.5 rounded-full transition">
                 {s.slug === 'arcade' ? '플레이하기' : '앱 열기 ↗'}
               </button>
               {s.ad_label && (
@@ -396,6 +444,7 @@ function Arcade({ user, balance, refreshMe, onLogin, showToast }) {
       return;
     }
     const r = Array.isArray(data) ? data[0] : data;
+    sfx.start();
     setPlayId(r.play_id);
     setGame(g);
     refreshMe();
@@ -406,6 +455,7 @@ function Arcade({ user, balance, refreshMe, onLogin, showToast }) {
     if (error) showToast('보상 처리 실패: ' + error.message);
     else {
       const r = Array.isArray(data) ? data[0] : data;
+      if (reward > 0) sfx.win(); else sfx.lose();
       showToast(reward > 0 ? `보상 +${r.reward}코인!` : '아쉽네요. 다음 판에 도전해요.');
     }
     setGame(null); setPlayId(null);
@@ -415,8 +465,8 @@ function Arcade({ user, balance, refreshMe, onLogin, showToast }) {
   if (game) {
     const props = { onFinish: finish };
     return (
-      <section className="mt-6 bg-white rounded-3xl shadow-sm p-6">
-        <h2 className="text-xl font-extrabold">{game.name}</h2>
+      <section className="mt-6 bg-white rounded-3xl shadow-sm p-6" onClickCapture={(e) => { if (e.target.closest('button')) sfx.tap(); }}>
+        <h2 className="text-xl font-extrabold">{game.emoji} {game.name}</h2>
         <p className="text-sm text-gray-500">{game.desc} · 보상 최대 30코인</p>
         <div className="mt-6">
           {game.id === 'reaction' && <ReactionGame {...props} />}
@@ -432,14 +482,25 @@ function Arcade({ user, balance, refreshMe, onLogin, showToast }) {
 
   return (
     <>
-      <h2 className="mt-8 text-2xl font-extrabold">코인오락실</h2>
-      <p className="text-gray-500 mt-1">한 판 10코인, 성적에 따라 최대 30코인 보상. {balance !== null && `보유 ${balance.toLocaleString()}코인`}</p>
+      <section className="mt-6 bg-gradient-to-r from-violet-600 to-pink-600 rounded-3xl p-6 text-white flex items-center gap-3 flex-wrap shadow">
+        <div>
+          <h2 className="text-2xl font-extrabold">🕹️ 코인오락실</h2>
+          <p className="text-sm opacity-90 mt-1">한 판 10코인 · 성적에 따라 최대 30코인 보상</p>
+        </div>
+        {balance !== null && (
+          <span className="ml-auto bg-white/20 border border-white/40 rounded-full px-4 py-1.5 font-bold text-sm">
+            🪙 보유 {balance.toLocaleString()}코인
+          </span>
+        )}
+      </section>
       <section className="mt-5 grid grid-cols-2 md:grid-cols-3 gap-4">
         {GAMES.map((g) => (
           <article key={g.id} className="bg-white rounded-3xl shadow-sm p-5">
-            <h3 className="font-extrabold">{g.name}</h3>
+            <div className="text-4xl">{g.emoji}</div>
+            <h3 className="font-extrabold mt-2">{g.name}</h3>
             <p className="text-sm text-gray-500 mt-1">{g.desc}</p>
-            <button disabled={busy} onClick={() => start(g)} className="mt-4 w-full bg-rose-500 text-white font-bold py-2.5 rounded-full disabled:opacity-50">
+            <span className="inline-block bg-amber-100 text-amber-700 text-[11px] font-bold rounded-full px-2.5 py-1 mt-2">보상 최대 30코인</span>
+            <button disabled={busy} onClick={() => start(g)} className="mt-3 w-full bg-rose-500 hover:bg-rose-600 text-white font-bold py-2.5 rounded-full disabled:opacity-50 transition">
               10코인으로 시작
             </button>
           </article>
@@ -701,7 +762,7 @@ function CardsGame({ onFinish }) {
   );
 }
 
-function MyPage({ user, profile, balance, refreshMe, showToast }) {
+function MyPage({ user, profile, balance, refreshMe, showToast, onAttendance }) {
   const [txs, setTxs] = useState([]);
   const [attendance, setAttendance] = useState([]);
   const [nickname, setNickname] = useState(profile?.nickname || '');
@@ -770,6 +831,14 @@ function MyPage({ user, profile, balance, refreshMe, showToast }) {
           <p className="text-sm text-gray-600 mt-2">출석·오락실 보상으로 모으고, 웹앱 다운로드에 사용해요.</p>
           <p className="text-sm text-gray-600 mt-1">최근 출석 {attendance.length}일 기록</p>
         </div>
+      </section>
+
+      <section className="mt-6 bg-white rounded-3xl shadow-sm p-6">
+        <h3 className="font-extrabold">출석·코인</h3>
+        <p className="text-sm text-gray-500 mt-2">매일 출석하면 10코인, 연속 출석하면 보너스 코인을 받아요. 최근 출석 {attendance.length}일 기록 · 보유 {(balance ?? 0).toLocaleString()}코인</p>
+        <button onClick={onAttendance} className="mt-3 bg-gradient-to-r from-amber-400 to-rose-500 text-white font-bold px-5 py-2.5 rounded-full text-sm shadow">
+          🪙 오늘 출석하고 10코인 받기
+        </button>
       </section>
 
       <section className="mt-6 bg-white rounded-3xl shadow-sm p-6">
